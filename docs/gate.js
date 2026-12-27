@@ -50,24 +50,25 @@ const unlocked = {
   const say = (text, bad = true) => { why.textContent = text; why.className = bad ? "bad" : ""; };
   const ask = () => { at("wait").hidden = true; gate.hidden = false; };
   if (!window.crypto?.subtle || !window.indexedDB) { ask(); at("open").hidden = true; return say("This browser is too old for this app. Please update it."); }
-  const old = await lock.read(); let box = null, busy = false;
+  // the button works from the first moment, also while the app is still on its way
+  let coming = null, busy = false; const load = () => coming ??= lock.box().catch(e => { coming = null; throw e; });
+  at("see").onchange = e => { word.type = e.target.checked ? "text" : "password"; };
+  at("open").onsubmit = async e => {
+    e.preventDefault(); if (busy || !word.value.trim()) return; busy = enter.disabled = true; enter.textContent = "Opening...";
+    try {
+      const box = await load(), key = await lock.key(word.value, box), files = await lock.files(key, box);
+      if (files) { await lock.save(key); return await unlocked.start(files); }
+      say("This password is not right. Check the capital letters and the spaces.");
+    } catch { say("The app could not be loaded. Check your connection and try again."); }
+    busy = enter.disabled = false; enter.textContent = "Open"; word.focus();
+  };
+  const old = await lock.read(); let box = null;
   if (!old) ask();
-  try { box = await lock.box(); } catch {}
+  try { box = await load(); } catch {}
   if (old && box) {
     const files = await lock.files(old, box);
     if (files) return unlocked.start(files);
     await lock.forget().catch(() => null);
     ask(); say("The password was changed. Ask the person who shared this app with you for the new one. Your own numbers are still here.", false);
   } else if (old) { ask(); say("The app could not be loaded. Check your connection, then reload this page. The password on this device is still saved."); at("open").hidden = true; return; }
-  at("see").onchange = e => { word.type = e.target.checked ? "text" : "password"; };
-  at("open").onsubmit = async e => {
-    e.preventDefault(); if (busy || !word.value.trim()) return; busy = enter.disabled = true; enter.textContent = "Opening...";
-    try {
-      box ??= await lock.box();
-      const key = await lock.key(word.value, box), files = await lock.files(key, box);
-      if (files) { await lock.save(key); return await unlocked.start(files); }
-      say("This password is not right. Check the capital letters and the spaces.");
-    } catch { say("The app could not be loaded. Check your connection and try again."); }
-    busy = enter.disabled = false; enter.textContent = "Open"; word.focus();
-  };
 })();
